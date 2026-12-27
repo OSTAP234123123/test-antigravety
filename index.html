@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Моти — персонаж, который смотрит на курсор</title>
+  <meta
+    name="description"
+    content="Интерактивный мини-сайт с живым персонажем, который плавно следит глазами и головой за вашим курсором и реагирует на клики."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23E5894B'/%3E%3Ccircle cx='22' cy='30' r='8' fill='%23FFF'/%3E%3Ccircle cx='42' cy='30' r='8' fill='%23FFF'/%3E%3Ccircle cx='24' cy='29' r='4' fill='%231E1815'/%3E%3Ccircle cx='44' cy='29' r='4' fill='%231E1815'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-character="cat">
+  <div class="ambient-glow" aria-hidden="true"></div>
+  <div class="paper-grain" aria-hidden="true"></div>
+
+  <div class="page-shell">
+    <header class="site-header">
+      <h1 class="site-title">Моти следит за тобой</h1>
+      <p class="site-subtitle" id="status-caption">
+        Поводи курсором по экрану или нажми на персонажа
+      </p>
+    </header>
+
+    <main class="stage" id="character-stage">
+      <div class="character-wrapper" id="character-wrapper" role="button" tabindex="0" aria-label="Интерактивный персонаж Моти. Нажмите, чтобы погладить или удивить его.">
+        <div class="speech-bubble" id="speech-bubble" aria-live="polite"></div>
+
+        <svg
+          class="character-svg"
+          id="character-svg"
+          viewBox="0 0 360 360"
+          width="360"
+          height="360"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+        >
+          <defs>
+            <!-- Soft studio gradients for each character -->
+            <radialGradient id="bodyGradCat" cx="38%" cy="30%" r="70%">
+              <stop offset="0%" stop-color="#F7B277" />
+              <stop offset="55%" stop-color="#E5894B" />
+              <stop offset="100%" stop-color="#C86631" />
+            </radialGradient>
+
+            <radialGradient id="bodyGradOwl" cx="38%" cy="30%" r="70%">
+              <stop offset="0%" stop-color="#9AC1B0" />
+              <stop offset="58%" stop-color="#61947F" />
+              <stop offset="100%" stop-color="#3E6E5B" />
+            </radialGradient>
+
+            <radialGradient id="bodyGradGhost" cx="38%" cy="28%" r="72%">
+              <stop offset="0%" stop-color="#FFFFFF" />
+              <stop offset="65%" stop-color="#F0ECE3" />
+              <stop offset="100%" stop-color="#D7CFC1" />
+            </radialGradient>
+
+            <radialGradient id="bellyGrad" cx="50%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#FFFBF5" stop-opacity="0.95" />
+              <stop offset="100%" stop-color="#F4E6D3" stop-opacity="0.72" />
+            </radialGradient>
+
+            <radialGradient id="eyeWhiteGrad" cx="42%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#FFFFFF" />
+              <stop offset="78%" stop-color="#FAF6F0" />
+              <stop offset="100%" stop-color="#E4DBD0" />
+            </radialGradient>
+
+            <radialGradient id="irisGradCat" cx="45%" cy="40%" r="60%">
+              <stop offset="0%" stop-color="#3A312C" />
+              <stop offset="70%" stop-color="#1E1815" />
+              <stop offset="100%" stop-color="#120E0C" />
+            </radialGradient>
+
+            <radialGradient id="irisGradOwl" cx="45%" cy="40%" r="60%">
+              <stop offset="0%" stop-color="#E08E2B" />
+              <stop offset="65%" stop-color="#B96514" />
+              <stop offset="100%" stop-color="#6E3709" />
+            </radialGradient>
+
+            <radialGradient id="irisGradGhost" cx="45%" cy="40%" r="60%">
+              <stop offset="0%" stop-color="#2F3B4A" />
+              <stop offset="75%" stop-color="#171E27" />
+              <stop offset="100%" stop-color="#0C1016" />
+            </radialGradient>
+
+            <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#3B2B1E" flood-opacity="0.16" />
+            </filter>
+
+            <filter id="cheekBlur" x="-40%" y="-40%" width="180%" height="180%">
+              <feGaussianBlur stdDeviation="5" />
+            </filter>
+
+            <clipPath id="leftEyeClip">
+              <circle cx="136" cy="176" r="32" />
+            </clipPath>
+            <clipPath id="rightEyeClip">
+              <circle cx="224" cy="176" r="32" />
+            </clipPath>
+          </defs>
+
+          <!-- Ground shadow -->
+          <ellipse id="ground-shadow" cx="180" cy="316" rx="92" ry="18" fill="#2B2118" opacity="0.12" />
+
+          <!-- Floating animated character group -->
+          <g id="character-rig" filter="url(#softShadow)">
+            <!-- Back layer: ears / tufts (counter-parallax for 3D feel) -->
+            <g id="head-back-layer">
+              <!-- Cat ears -->
+              <g class="variant-layer variant-cat">
+                <path
+                  d="M95 142 C82 96, 98 62, 122 68 C136 72, 152 98, 154 114 Z"
+                  fill="#D6753B"
+                />
+                <path
+                  d="M104 128 C98 100, 107 80, 120 84 C129 87, 138 103, 141 114 Z"
+                  fill="#F4B29D"
+                />
+                <path
+                  d="M265 142 C278 96, 262 62, 238 68 C224 72, 208 98, 206 114 Z"
+                  fill="#D6753B"
+                />
+                <path
+                  d="M256 128 C262 100, 253 80, 240 84 C231 87, 222 103, 219 114 Z"
+                  fill="#F4B29D"
+                />
+              </g>
+
+              <!-- Owl ear tufts -->
+              <g class="variant-layer variant-owl">
+                <path
+                  d="M96 138 C78 102, 84 74, 106 84 C122 92, 136 104, 148 112 Z"
+                  fill="#4B7B67"
+                />
+                <path
+                  d="M264 138 C282 102, 276 74, 254 84 C238 92, 224 104, 212 112 Z"
+                  fill="#4B7B67"
+                />
+                <!-- Small side wings -->
+                <path
+                  d="M78 190 C54 202, 52 246, 78 264 C88 242, 90 214, 86 192 Z"
+                  fill="#4B7B67"
+                />
+                <path
+                  d="M282 190 C306 202, 308 246, 282 264 C272 242, 270 214, 274 192 Z"
+                  fill="#4B7B67"
+                />
+              </g>
+
+              <!-- Ghost soft tail/arms -->
+              <g class="variant-layer variant-ghost">
+                <path
+                  d="M84 208 C60 216, 56 244, 78 250 C90 253, 98 240, 96 226 Z"
+                  fill="#E5DFD3"
+                />
+                <path
+                  d="M276 208 C300 216, 304 244, 282 250 C270 253, 262 240, 264 226 Z"
+                  fill="#E5DFD3"
+                />
+              </g>
+            </g>
+
+            <!-- Main body silhouette -->
+            <g id="body-layer">
+              <!-- Cat / Owl plush body -->
+              <path
+                class="body-shape body-plush"
+                d="M180 94 C244 94, 286 138, 286 202 C286 266, 244 300, 180 300 C116 300, 74 266, 74 202 C74 138, 116 94, 180 94 Z"
+              />
+
+              <!-- Ghost wavy silhouette -->
+              <path
+                class="body-shape body-ghost"
+                d="M180 86 C242 86, 282 132, 282 198 L282 276 C282 292, 265 298, 253 288 C242 279, 232 279, 221 289 C210 299, 198 299, 188 289 C183 284, 177 284, 172 289 C162 299, 150 299, 139 289 C128 279, 118 279, 107 288 C95 298, 78 292, 78 276 L78 198 C78 132, 118 86, 180 86 Z"
+              />
+
+              <!-- Specular highlight on forehead -->
+              <ellipse cx="144" cy="126" rx="44" ry="18" fill="#FFFFFF" opacity="0.22" transform="rotate(-14 144 126)" />
+
+              <!-- Cat forehead stripes & belly -->
+              <g class="variant-layer variant-cat">
+                <path d="M168 96 C172 114, 172 122, 180 124 C188 122, 188 114, 192 96 Z" fill="#B85623" opacity="0.55" />
+                <path d="M148 100 C152 112, 155 117, 161 119 C163 111, 162 103, 159 97 Z" fill="#B85623" opacity="0.45" />
+                <path d="M212 100 C208 112, 205 117, 199 119 C197 111, 198 103, 201 97 Z" fill="#B85623" opacity="0.45" />
+                <ellipse cx="180" cy="264" rx="54" ry="30" fill="url(#bellyGrad)" opacity="0.72" />
+              </g>
+
+              <!-- Owl belly feathers -->
+              <g class="variant-layer variant-owl">
+                <ellipse cx="180" cy="256" rx="60" ry="36" fill="url(#bellyGrad)" opacity="0.9" />
+                <path d="M150 246 Q158 254 166 246 M172 246 Q180 254 188 246 M194 246 Q202 254 210 246" stroke="#7BA693" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.6" />
+                <path d="M160 264 Q168 272 176 264 M184 264 Q192 272 200 264" stroke="#7BA693" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.55" />
+              </g>
+
+              <!-- Little feet for cat & owl -->
+              <g class="variant-layer variant-cat">
+                <ellipse cx="136" cy="296" rx="22" ry="12" fill="#D26D36" />
+                <ellipse cx="224" cy="296" rx="22" ry="12" fill="#D26D36" />
+              </g>
+              <g class="variant-layer variant-owl">
+                <ellipse cx="142" cy="298" rx="18" ry="10" fill="#E39D3B" />
+                <ellipse cx="218" cy="298" rx="18" ry="10" fill="#E39D3B" />
+              </g>
+            </g>
+
+            <!-- Front face layer (shifts towards cursor for lively 3D depth) -->
+            <g id="face-layer">
+              <!-- Owl facial disc -->
+              <g class="variant-layer variant-owl">
+                <circle cx="136" cy="176" r="44" fill="#EEF4EF" opacity="0.92" />
+                <circle cx="224" cy="176" r="44" fill="#EEF4EF" opacity="0.92" />
+                <ellipse cx="180" cy="186" rx="54" ry="34" fill="#EEF4EF" opacity="0.92" />
+              </g>
+
+              <!-- Soft blush cheeks -->
+              <ellipse id="cheek-left" cx="106" cy="212" rx="18" ry="11" fill="#F07B7B" opacity="0.34" filter="url(#cheekBlur)" />
+              <ellipse id="cheek-right" cx="254" cy="212" rx="18" ry="11" fill="#F07B7B" opacity="0.34" filter="url(#cheekBlur)" />
+
+              <!-- Left Eye -->
+              <g id="eye-left-group">
+                <circle cx="136" cy="176" r="32" fill="url(#eyeWhiteGrad)" stroke="#2A211B" stroke-width="2.5" stroke-opacity="0.14" />
+                <g clip-path="url(#leftEyeClip)">
+                  <g id="pupil-left">
+                    <circle class="iris-circle" cx="136" cy="176" r="17" />
+                    <circle cx="136" cy="176" r="9.5" fill="#120E0C" />
+                    <circle cx="142" cy="169" r="5.5" fill="#FFFFFF" />
+                    <circle cx="130" cy="183" r="2.4" fill="#FFFFFF" opacity="0.82" />
+                  </g>
+                  <!-- Upper eyelid for blinking & expressions -->
+                  <rect id="eyelid-left-top" x="98" y="138" width="76" height="0" rx="8" class="eyelid-fill" />
+                  <rect id="eyelid-left-bottom" x="98" y="214" width="76" height="0" rx="8" class="eyelid-fill" />
+                </g>
+                <!-- Happy squint arc (shown when petted/clicked) -->
+                <path
+                  id="happy-eye-left"
+                  d="M114 180 Q136 158 158 180"
+                  fill="none"
+                  stroke="#2B221D"
+                  stroke-width="5.5"
+                  stroke-linecap="round"
+                  opacity="0"
+                />
+              </g>
+
+              <!-- Right Eye -->
+              <g id="eye-right-group">
+                <circle cx="224" cy="176" r="32" fill="url(#eyeWhiteGrad)" stroke="#2A211B" stroke-width="2.5" stroke-opacity="0.14" />
+                <g clip-path="url(#rightEyeClip)">
+                  <g id="pupil-right">
+                    <circle class="iris-circle" cx="224" cy="176" r="17" />
+                    <circle cx="224" cy="176" r="9.5" fill="#120E0C" />
+                    <circle cx="230" cy="169" r="5.5" fill="#FFFFFF" />
+                    <circle cx="218" cy="183" r="2.4" fill="#FFFFFF" opacity="0.82" />
+                  </g>
+                  <rect id="eyelid-right-top" x="186" y="138" width="76" height="0" rx="8" class="eyelid-fill" />
+                  <rect id="eyelid-right-bottom" x="186" y="214" width="76" height="0" rx="8" class="eyelid-fill" />
+                </g>
+                <path
+                  id="happy-eye-right"
+                  d="M202 180 Q224 158 246 180"
+                  fill="none"
+                  stroke="#2B221D"
+                  stroke-width="5.5"
+                  stroke-linecap="round"
+                  opacity="0"
+                />
+              </g>
+
+              <!-- Expressive eyebrows -->
+              <path
+                id="brow-left"
+                d="M114 137 Q136 129 156 136"
+                fill="none"
+                stroke="#3A291F"
+                stroke-width="4.5"
+                stroke-linecap="round"
+                opacity="0.65"
+              />
+              <path
+                id="brow-right"
+                d="M204 136 Q224 129 246 137"
+                fill="none"
+                stroke="#3A291F"
+                stroke-width="4.5"
+                stroke-linecap="round"
+                opacity="0.65"
+              />
+
+              <!-- Cat nose, whiskers & mouth -->
+              <g class="variant-layer variant-cat">
+                <path d="M173 206 Q180 202 187 206 Q183 214 180 215 Q177 214 173 206 Z" fill="#462B22" />
+                <path
+                  id="mouth-cat"
+                  d="M167 222 Q173.5 229 180 221 Q186.5 229 193 222"
+                  fill="none"
+                  stroke="#3E261E"
+                  stroke-width="3.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <!-- Subtle whiskers -->
+                <path d="M88 202 L112 206 M86 215 L111 215" stroke="#6E3C20" stroke-width="2.4" stroke-linecap="round" opacity="0.45" />
+                <path d="M272 202 L248 206 M274 215 L249 215" stroke="#6E3C20" stroke-width="2.4" stroke-linecap="round" opacity="0.45" />
+              </g>
+
+              <!-- Owl beak -->
+              <g class="variant-layer variant-owl">
+                <path
+                  id="beak-owl"
+                  d="M169 203 Q180 197 191 203 L180 225 Z"
+                  fill="#ECA237"
+                  stroke="#BA741A"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+                />
+              </g>
+
+              <!-- Ghost smile -->
+              <g class="variant-layer variant-ghost">
+                <path
+                  id="mouth-ghost"
+                  d="M167 216 Q180 229 193 216"
+                  fill="none"
+                  stroke="#262E3A"
+                  stroke-width="4"
+                  stroke-linecap="round"
+                />
+              </g>
+            </g>
+          </g>
+        </svg>
+      </div>
+    </main>
+
+    <footer class="control-dock" aria-label="Выбор персонажа">
+      <div class="segmented-control" role="tablist" aria-label="Внешность персонажа">
+        <button
+          type="button"
+          id="btn-character-cat"
+          class="dock-btn is-active"
+          data-select="cat"
+          role="tab"
+          aria-selected="true"
+        >
+          <span class="dot dot-cat" aria-hidden="true"></span>
+          Котик
+        </button>
+        <button
+          type="button"
+          id="btn-character-owl"
+          class="dock-btn"
+          data-select="owl"
+          role="tab"
+          aria-selected="false"
+        >
+          <span class="dot dot-owl" aria-hidden="true"></span>
+          Совёнок
+        </button>
+        <button
+          type="button"
+          id="btn-character-ghost"
+          class="dock-btn"
+          data-select="ghost"
+          role="tab"
+          aria-selected="false"
+        >
+          <span class="dot dot-ghost" aria-hidden="true"></span>
+          Призрак
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="./script.js"></script>
+</body>
+</html>
