@@ -1,15 +1,31 @@
 import * as THREE from "../lib/three.module.js";
-import { buildSpongeBob, buildPatrick } from "./characters.js";
-import { createSandTextures } from "./textures.js";
-import { EffectsManager } from "./smoke.js";
+import { buildBikiniBottomWorld } from "./world.js";
+import { buildPattyWagon } from "./vehicle.js";
+import { SoundEngine } from "./audio.js";
 
-const canvas = document.getElementById("scene-canvas");
-const btnPuff = document.getElementById("btn-puff");
-const btnBubbles = document.getElementById("btn-bubbles");
-const btnReset = document.getElementById("btn-reset");
-const hintBadge = document.getElementById("hint-text");
+// === DOM ELEMENTS ===
+const canvas = document.getElementById("game-canvas");
+const startOverlay = document.getElementById("start-overlay");
+const btnPlay = document.getElementById("btn-play");
+const victoryBanner = document.getElementById("victory-banner");
+const btnReplayPatties = document.getElementById("btn-replay-patties");
 
-// === RENDERER ===
+const elPattyCount = document.getElementById("patty-count");
+const elPattyTotal = document.getElementById("patty-total");
+const elZoneName = document.getElementById("zone-name");
+const elSpeedValue = document.getElementById("speed-value");
+const elNitroFill = document.getElementById("nitro-fill");
+const elToast = document.getElementById("event-toast");
+
+const btnCamera = document.getElementById("btn-camera");
+const btnSound = document.getElementById("btn-sound");
+const btnHorn = document.getElementById("btn-horn");
+const btnRespawn = document.getElementById("btn-respawn");
+
+const minimapCanvas = document.getElementById("minimap-canvas");
+const minimapCtx = minimapCanvas.getContext("2d");
+
+// === RENDERER & SCENE ===
 const renderer = new THREE.WebGLRenderer({
   canvas,
   antialias: true,
@@ -20,439 +36,272 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.1;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-// === SCENE & ATMOSPHERE ===
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x164a5b, 0.036);
+scene.fog = new THREE.FogExp2(0x1f7d96, 0.0068);
 
 const camera = new THREE.PerspectiveCamera(
-  38,
+  58,
   window.innerWidth / window.innerHeight,
-  0.1,
-  120
+  0.2,
+  360
 );
-const DEFAULT_CAM_AZIMUTH = 0;
-const DEFAULT_CAM_ELEVATION = 0.14;
-const DEFAULT_CAM_DIST = 9.2;
-const CAM_TARGET = new THREE.Vector3(0, 1.95, 0);
-
-const orbitState = {
-  azimuth: DEFAULT_CAM_AZIMUTH,
-  elevation: DEFAULT_CAM_ELEVATION,
-  distance: DEFAULT_CAM_DIST,
-  targetAzimuth: DEFAULT_CAM_AZIMUTH,
-  targetElevation: DEFAULT_CAM_ELEVATION,
-  targetDistance: DEFAULT_CAM_DIST,
-  dragging: false,
-  dragMoved: false,
-  lastX: 0,
-  lastY: 0,
-};
-
-// === UNDERWATER SUNSET SKY DOME (CUSTOM GLSL SHADER) ===
-const skyShaderMat = new THREE.ShaderMaterial({
-  side: THREE.BackSide,
-  depthWrite: false,
-  uniforms: {
-    uTime: { value: 0 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec3 vWorldPos;
-    void main() {
-      vec4 wp = modelMatrix * vec4(position, 1.0);
-      vWorldPos = wp.xyz;
-      gl_Position = projectionMatrix * viewMatrix * wp;
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform float uTime;
-    varying vec3 vWorldPos;
-
-    void main() {
-      vec3 dir = normalize(vWorldPos);
-      float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
-
-      // Rich tropical underwater sunset palette: deep teal abyss -> turquoise mid -> warm golden-scarlet surface
-      vec3 deepSea = vec3(0.05, 0.20, 0.28);
-      vec3 midTeal = vec3(0.11, 0.42, 0.51);
-      vec3 sunsetAmber = vec3(0.88, 0.44, 0.25);
-      vec3 sunGlow = vec3(1.0, 0.78, 0.42);
-
-      vec3 col = mix(deepSea, midTeal, smoothstep(0.32, 0.62, h));
-      col = mix(col, sunsetAmber, smoothstep(0.58, 0.85, h) * 0.62);
-
-      // Animated underwater god-rays filtering from above
-      float angle = atan(dir.x, -dir.z);
-      float ray1 = sin(angle * 7.0 + uTime * 0.45) * 0.5 + 0.5;
-      float ray2 = sin(angle * 13.0 - uTime * 0.32 + 1.4) * 0.5 + 0.5;
-      float rays = pow(ray1 * 0.6 + ray2 * 0.4, 2.4) * smoothstep(0.45, 0.96, h);
-      col += sunGlow * rays * 0.24;
-
-      // Subtle warm sun disc glow near upper horizon
-      vec3 sunDir = normalize(vec3(0.35, 0.62, -0.7));
-      float sunAmt = pow(max(dot(dir, sunDir), 0.0), 10.0);
-      col += sunGlow * sunAmt * 0.45;
-
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `,
-});
-const skyDome = new THREE.Mesh(new THREE.SphereGeometry(58, 32, 24), skyShaderMat);
-scene.add(skyDome);
 
 // === LIGHTING ===
-const hemiLight = new THREE.HemisphereLight(0x9be7f2, 0x9c6e3b, 0.95);
+const hemiLight = new THREE.HemisphereLight(0xb5f4ff, 0xc79e61, 1.05);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xffdfb0, 2.15);
-sunLight.position.set(5.5, 9.5, 6.2);
+const sunLight = new THREE.DirectionalLight(0xfff1cc, 1.95);
+sunLight.position.set(42, 68, 34);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(1024, 1024);
-sunLight.shadow.camera.near = 1;
-sunLight.shadow.camera.far = 28;
-sunLight.shadow.camera.left = -7;
-sunLight.shadow.camera.right = 7;
-sunLight.shadow.camera.top = 7;
-sunLight.shadow.camera.bottom = -4;
-sunLight.shadow.bias = -0.0005;
+sunLight.shadow.camera.near = 10;
+sunLight.shadow.camera.far = 170;
+const shadowExtent = 46;
+sunLight.shadow.camera.left = -shadowExtent;
+sunLight.shadow.camera.right = shadowExtent;
+sunLight.shadow.camera.top = shadowExtent;
+sunLight.shadow.camera.bottom = -shadowExtent;
+sunLight.shadow.bias = -0.0007;
 scene.add(sunLight);
+scene.add(sunLight.target);
 
-// Cool turquoise underwater rim light from back-left
-const rimLight = new THREE.DirectionalLight(0x55d8f0, 0.95);
-rimLight.position.set(-6.5, 4.5, -5.5);
-scene.add(rimLight);
+// === BUILD WORLD & PATTY WAGON ===
+const world = buildBikiniBottomWorld(scene);
+const car = buildPattyWagon();
+scene.add(car.root);
 
-// Subtle warm scarlet-coral bounce from back-right
-const warmRim = new THREE.DirectionalLight(0xff6b4a, 0.65);
-warmRim.position.set(6.0, 2.8, -4.5);
-scene.add(warmRim);
+const sound = new SoundEngine();
 
-// === BIKINI BOTTOM ENVIRONMENT ===
-function buildEnvironment() {
-  const envGroup = new THREE.Group();
+// === EXHAUST BUBBLES & COLLECT SPARKLES ===
+const particles = [];
+const bubbleGeo = new THREE.SphereGeometry(1, 10, 8);
+const bubbleMat = new THREE.MeshStandardMaterial({
+  color: 0xc2f6ff,
+  emissive: 0x3ba8c4,
+  emissiveIntensity: 0.3,
+  transparent: true,
+  opacity: 0.65,
+  roughness: 0.1,
+});
+const sandMat = new THREE.MeshBasicMaterial({
+  color: 0xebd19b,
+  transparent: true,
+  opacity: 0.55,
+});
+const sparkleMat = new THREE.MeshBasicMaterial({
+  color: 0xffe44d,
+  transparent: true,
+  opacity: 0.9,
+});
 
-  // Rolling sandy seabed
-  const { map: sandMap, bumpMap: sandBump } = createSandTextures();
-  const sandGeo = new THREE.CircleGeometry(34, 64);
-  sandGeo.rotateX(-Math.PI / 2);
-  const sPos = sandGeo.attributes.position;
-  for (let i = 0; i < sPos.count; i++) {
-    const x = sPos.getX(i);
-    const z = sPos.getZ(i);
-    const dist = Math.hypot(x, z);
-    // Flat stage center under SpongeBob & Patrick, gentle sand dunes outside
-    const duneBlend = THREE.MathUtils.smoothstep(dist, 2.6, 11.0);
-    const y =
-      (Math.sin(x * 0.42) * Math.cos(z * 0.36) * 0.55 +
-        Math.sin(dist * 0.6) * 0.25) *
-      duneBlend;
-    sPos.setY(i, y);
-  }
-  sandGeo.computeVertexNormals();
-
-  const sandMat = new THREE.MeshStandardMaterial({
-    map: sandMap,
-    bumpMap: sandBump,
-    bumpScale: 0.08,
-    roughness: 0.94,
-    metalness: 0.0,
-  });
-  const sandFloor = new THREE.Mesh(sandGeo, sandMat);
-  sandFloor.receiveShadow = true;
-  envGroup.add(sandFloor);
-
-  // Stylized distant Pineapple House (cleanly framed with leaves, glass porthole, and arched door)
-  const pineapple = new THREE.Group();
-  pineapple.position.set(-8.6, 0.0, -14.8);
-  pineapple.scale.setScalar(0.8);
-
-  const pineBody = new THREE.Mesh(
-    new THREE.SphereGeometry(2.2, 22, 18),
-    new THREE.MeshStandardMaterial({ color: 0xde821d, roughness: 0.82 })
-  );
-  pineBody.scale.set(1, 1.42, 1);
-  pineBody.position.y = 2.45;
-  pineapple.add(pineBody);
-
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x3b8f42, roughness: 0.72 });
-  for (let i = 0; i < 6; i++) {
-    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.0, 8), leafMat);
-    const a = (i / 6) * Math.PI * 2;
-    leaf.position.set(Math.cos(a) * 0.44, 5.55, Math.sin(a) * 0.44);
-    leaf.rotation.z = Math.cos(a) * -0.42;
-    leaf.rotation.x = Math.sin(a) * 0.42;
-    pineapple.add(leaf);
-  }
-
-  // Porthole frame + bright underwater glass fill
-  const porthole = new THREE.Mesh(
-    new THREE.TorusGeometry(0.46, 0.1, 10, 22),
-    new THREE.MeshStandardMaterial({ color: 0x5c8094, roughness: 0.45, metalness: 0.35 })
-  );
-  porthole.position.set(0.35, 3.35, 2.06);
-  pineapple.add(porthole);
-
-  const portholeGlass = new THREE.Mesh(
-    new THREE.CircleGeometry(0.42, 20),
-    new THREE.MeshStandardMaterial({
-      color: 0x8be2f7,
-      emissive: 0x267d96,
-      emissiveIntensity: 0.45,
-      roughness: 0.15,
-    })
-  );
-  portholeGlass.position.set(0.35, 3.35, 2.04);
-  pineapple.add(portholeGlass);
-
-  // Iconic steel arched door at bottom of Pineapple House
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x5d8296, roughness: 0.45, metalness: 0.35 });
-  const doorRect = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.35, 0.24), doorMat);
-  doorRect.position.set(0.35, 0.72, 2.08);
-  pineapple.add(doorRect);
-  const doorArch = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.24, 18), doorMat);
-  doorArch.rotation.x = Math.PI / 2;
-  doorArch.position.set(0.35, 1.4, 2.08);
-  pineapple.add(doorArch);
-
-  envGroup.add(pineapple);
-
-  // Stylized Patrick's Brown Rock Home (right-back)
-  const patrickRock = new THREE.Group();
-  patrickRock.position.set(8.6, 0.0, -12.6);
-  const rockDome = new THREE.Mesh(
-    new THREE.SphereGeometry(2.5, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
-    new THREE.MeshStandardMaterial({ color: 0x5d3528, roughness: 0.95 })
-  );
-  rockDome.scale.set(1.15, 0.95, 1.05);
-  patrickRock.add(rockDome);
-
-  const weatherVane = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8),
-    new THREE.MeshStandardMaterial({ color: 0xe2b62b, roughness: 0.4 })
-  );
-  weatherVane.position.y = 2.6;
-  patrickRock.add(weatherVane);
-  envGroup.add(patrickRock);
-
-  // Foreground colorful coral & sea pebbles
-  const coralColors = [0xe85a50, 0xee9536, 0x3eb489, 0xd86999];
-  const coralSpots = [
-    [-4.1, 0, -1.6, 0.9],
-    [4.2, 0, -1.3, 0.95],
-    [-3.5, 0, 1.9, 0.55],
-    [3.8, 0, 1.6, 0.6],
-    [0.1, 0, -3.5, 0.8],
-  ];
-  coralSpots.forEach(([cx, cy, cz, scale], idx) => {
-    const cluster = new THREE.Group();
-    cluster.position.set(cx, cy, cz);
-    const mat = new THREE.MeshStandardMaterial({
-      color: coralColors[idx % coralColors.length],
-      roughness: 0.8,
-    });
-    for (let b = 0; b < 3; b++) {
-      const h = (0.55 + b * 0.22) * scale;
-      const branch = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.11 * scale, h, 6, 10),
-        mat
-      );
-      branch.position.set((b - 1) * 0.22 * scale, h * 0.5, (b % 2) * 0.14 * scale);
-      branch.rotation.z = (b - 1) * 0.28;
-      branch.castShadow = true;
-      cluster.add(branch);
-    }
-    envGroup.add(cluster);
-  });
-
-  // Soft circular plankton micro-particles
-  const moteCanvas = document.createElement("canvas");
-  moteCanvas.width = 32;
-  moteCanvas.height = 32;
-  const mCtx = moteCanvas.getContext("2d");
-  const mGrad = mCtx.createRadialGradient(16, 16, 1, 16, 16, 15);
-  mGrad.addColorStop(0, "rgba(235, 252, 255, 0.9)");
-  mGrad.addColorStop(1, "rgba(235, 252, 255, 0)");
-  mCtx.fillStyle = mGrad;
-  mCtx.fillRect(0, 0, 32, 32);
-  const moteTex = new THREE.CanvasTexture(moteCanvas);
-
-  const moteCount = 65;
-  const motePos = new Float32Array(moteCount * 3);
-  for (let i = 0; i < moteCount; i++) {
-    motePos[i * 3] = (Math.random() - 0.5) * 20;
-    motePos[i * 3 + 1] = 0.6 + Math.random() * 8.5;
-    motePos[i * 3 + 2] = -2 - Math.random() * 12;
-  }
-  const moteGeo = new THREE.BufferGeometry();
-  moteGeo.setAttribute("position", new THREE.BufferAttribute(motePos, 3));
-  const moteMat = new THREE.PointsMaterial({
-    map: moteTex,
-    size: 0.14,
-    transparent: true,
-    opacity: 0.45,
-    depthWrite: false,
-  });
-  const motes = new THREE.Points(moteGeo, moteMat);
-  envGroup.add(motes);
-
-  scene.add(envGroup);
-  return { motes };
+function spawnParticle(pos, vel, radius, maxAge, matType = "bubble") {
+  if (particles.length > 90) return;
+  const mat =
+    matType === "sparkle"
+      ? sparkleMat.clone()
+      : matType === "sand"
+        ? sandMat.clone()
+        : bubbleMat.clone();
+  const mesh = new THREE.Mesh(bubbleGeo, mat);
+  mesh.position.copy(pos);
+  mesh.scale.setScalar(radius);
+  scene.add(mesh);
+  particles.push({ mesh, vel, age: 0, maxAge, startScale: radius, startOp: mat.opacity, matType });
 }
 
-const env = buildEnvironment();
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.age += dt;
+    if (p.age >= p.maxAge) {
+      scene.remove(p.mesh);
+      p.mesh.material.dispose();
+      particles.splice(i, 1);
+      continue;
+    }
+    const t = p.age / p.maxAge;
+    p.mesh.position.addScaledVector(p.vel, dt);
+    if (p.matType === "bubble") {
+      p.vel.y += dt * 1.4;
+      p.mesh.scale.setScalar(p.startScale * (1 + t * 0.9));
+    } else if (p.matType === "sand") {
+      p.vel.multiplyScalar(1 - dt * 2.0);
+      p.mesh.scale.setScalar(p.startScale * (1 + t * 1.5));
+    } else {
+      p.vel.y -= dt * 8.0;
+      p.mesh.scale.setScalar(p.startScale * (1 - t * 0.8));
+    }
+    p.mesh.material.opacity = p.startOp * (1 - t);
+  }
+}
 
-// === BUILD CHARACTERS ===
-const spongebob = buildSpongeBob();
-spongebob.root.position.set(-1.55, 0, 0.15);
-spongebob.root.rotation.y = 0.18;
-scene.add(spongebob.root);
+// === PLAYER & GAME STATE ===
+const START_POS = { x: 24, y: 0, z: -27, yaw: -Math.PI * 0.52 };
 
-const patrick = buildPatrick();
-patrick.root.position.set(1.55, 0, -0.05);
-patrick.root.rotation.y = -0.2;
-scene.add(patrick.root);
-
-const effects = new EffectsManager(scene);
-
-// Invisible subtle warm light following the cursor in 3D space (catches highlights in their eyes!)
-const cursorOrb = new THREE.Object3D();
-const cursorOrbLight = new THREE.PointLight(0xffe4b5, 0.85, 6.0);
-cursorOrb.add(cursorOrbLight);
-scene.add(cursorOrb);
-
-// === INTERACTION STATE ===
-const pointerNdc = new THREE.Vector2(0, 0.05);
-const lookTarget = new THREE.Vector3(0, 2.25, 3.6);
-const smoothLookTarget = lookTarget.clone();
-const raycaster = new THREE.Raycaster();
-const lookPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -3.5);
-
-let pointerSpeed = 0;
-let lastPointerTime = performance.now();
-
-// Character animation timers
-const animState = {
-  sbBounce: 0,
-  sbBlink: 0,
-  nextSbBlink: 2.2,
-  patBlink: 0,
-  nextPatBlink: 3.1,
-  puffPhase: 0, // 0 = idle, >0 = active puff cycle (0..2.4s)
-  autoPuffTimer: 3.8,
-  exhaledThisPuff: false,
+const state = {
+  playing: false,
+  x: START_POS.x,
+  y: START_POS.y,
+  z: START_POS.z,
+  vy: 0,
+  yaw: START_POS.yaw,
+  speed: 0,
+  steer: 0,
+  pitch: 0,
+  roll: 0,
+  wheelSpin: 0,
+  onGround: true,
+  lastRampHeight: 0,
+  nitro: 100,
+  collected: 0,
+  totalPatties: world.patties.length,
+  cameraMode: 0, // 0 = chase, 1 = close, 2 = high
+  exhaustTimer: 0,
+  airTime: 0,
 };
 
-function triggerPatrickPuff() {
-  if (animState.puffPhase > 0.1 && animState.puffPhase < 1.8) return;
-  animState.puffPhase = 0.001;
-  animState.exhaledThisPuff = false;
-  animState.autoPuffTimer = 7.5;
-  hintBadge.textContent = "Патрик делает затяжку и выпускает кольцо дыма...";
+elPattyTotal.textContent = String(state.totalPatties);
+
+let toastTimeout = null;
+function showToast(message) {
+  elToast.textContent = message;
+  elToast.classList.add("is-visible");
+  window.clearTimeout(toastTimeout);
+  toastTimeout = window.setTimeout(() => {
+    elToast.classList.remove("is-visible");
+  }, 1900);
 }
 
-function triggerSpongeBobLaugh() {
-  animState.sbBounce = 1.0;
-  const mouthWorld = spongebob.mouthAnchor.clone().applyMatrix4(spongebob.root.matrixWorld);
-  effects.spawnBubbles(mouthWorld, 11);
-  hintBadge.textContent = "Спанч Боб смеётся и пускает мыльные пузыри!";
+function resetCarToRoad() {
+  state.x = START_POS.x;
+  state.y = 0.2;
+  state.z = START_POS.z;
+  state.vy = 0;
+  state.yaw = START_POS.yaw;
+  state.speed = 0;
+  state.steer = 0;
+  state.onGround = true;
+  showToast("Возврат на Конч-стрит!");
 }
 
-// === POINTER & ORBIT EVENTS ===
-function updatePointerFromEvent(clientX, clientY) {
-  const nx = (clientX / window.innerWidth) * 2 - 1;
-  const ny = -(clientY / window.innerHeight) * 2 + 1;
-
-  const now = performance.now();
-  const dt = Math.max(now - lastPointerTime, 8);
-  const delta = Math.hypot(nx - pointerNdc.x, ny - pointerNdc.y);
-  pointerSpeed = THREE.MathUtils.lerp(pointerSpeed, (delta / dt) * 90, 0.35);
-  lastPointerTime = now;
-
-  pointerNdc.set(nx, ny);
-}
-
-canvas.addEventListener("pointermove", (e) => {
-  updatePointerFromEvent(e.clientX, e.clientY);
-  if (orbitState.dragging) {
-    const dx = e.clientX - orbitState.lastX;
-    const dy = e.clientY - orbitState.lastY;
-    if (Math.hypot(dx, dy) > 3) orbitState.dragMoved = true;
-    orbitState.lastX = e.clientX;
-    orbitState.lastY = e.clientY;
-    orbitState.targetAzimuth = THREE.MathUtils.clamp(
-      orbitState.targetAzimuth - dx * 0.0065,
-      -0.95,
-      0.95
-    );
-    orbitState.targetElevation = THREE.MathUtils.clamp(
-      orbitState.targetElevation + dy * 0.005,
-      0.02,
-      0.55
-    );
+function respawnAllPatties() {
+  for (const p of world.patties) {
+    p.collected = false;
+    p.group.visible = true;
   }
+  state.collected = 0;
+  elPattyCount.textContent = "0";
+  victoryBanner.classList.remove("is-visible");
+  showToast("Все 20 Крабсбургеров снова на карте!");
+}
+
+// === INPUTS (Uses e.code so WASD works on Russian, Ukrainian, and English keyboard layouts!) ===
+const keys = {
+  up: false,
+  down: false,
+  left: false,
+  right: false,
+  boost: false,
+  drift: false,
+};
+
+function startGame() {
+  if (state.playing) return;
+  state.playing = true;
+  startOverlay.classList.add("is-hidden");
+  sound.unlock();
+  sound.playHorn();
+  showToast("Поехали! Собирай Крабсбургеры по Бикини Боттом!");
+}
+
+btnPlay.addEventListener("click", startGame);
+btnReplayPatties.addEventListener("click", respawnAllPatties);
+
+btnCamera.addEventListener("click", () => {
+  state.cameraMode = (state.cameraMode + 1) % 3;
+  const names = ["Камера: Классика", "Камера: Близко", "Камера: Обзор"];
+  showToast(names[state.cameraMode]);
 });
 
-canvas.addEventListener("pointerdown", (e) => {
-  updatePointerFromEvent(e.clientX, e.clientY);
-  orbitState.dragging = true;
-  orbitState.dragMoved = false;
-  orbitState.lastX = e.clientX;
-  orbitState.lastY = e.clientY;
+btnSound.addEventListener("click", () => {
+  sound.unlock();
+  sound.setMuted(!sound.muted);
+  btnSound.textContent = sound.muted ? "Звук: Выкл" : "Звук: Вкл";
 });
 
-window.addEventListener("pointerup", (e) => {
-  if (!orbitState.dragging) return;
-  orbitState.dragging = false;
-
-  // Treat a crisp non-drag click as character interaction
-  if (!orbitState.dragMoved) {
-    updatePointerFromEvent(e.clientX, e.clientY);
-    raycaster.setFromCamera(pointerNdc, camera);
-    const hits = raycaster.intersectObjects([spongebob.root, patrick.root], true);
-    if (hits.length > 0) {
-      let obj = hits[0].object;
-      while (obj.parent && obj.parent !== scene) {
-        obj = obj.parent;
-      }
-      if (obj === patrick.root) {
-        triggerPatrickPuff();
-      } else if (obj === spongebob.root) {
-        triggerSpongeBobLaugh();
-      }
-    }
-  }
+btnHorn.addEventListener("click", () => {
+  sound.unlock();
+  sound.playHorn();
+  showToast("Бип-бип!");
 });
 
-canvas.addEventListener(
-  "wheel",
-  (e) => {
-    e.preventDefault();
-    orbitState.targetDistance = THREE.MathUtils.clamp(
-      orbitState.targetDistance + e.deltaY * 0.005,
-      5.8,
-      13.5
-    );
-  },
-  { passive: false }
-);
-
-btnPuff.addEventListener("click", triggerPatrickPuff);
-btnBubbles.addEventListener("click", triggerSpongeBobLaugh);
-btnReset.addEventListener("click", () => {
-  orbitState.targetAzimuth = DEFAULT_CAM_AZIMUTH;
-  orbitState.targetElevation = DEFAULT_CAM_ELEVATION;
-  orbitState.targetDistance = DEFAULT_CAM_DIST;
-  hintBadge.textContent = "Води курсором — оба следят за тобой. Потяни фон, чтобы покрутить 3D-сцену!";
-});
+btnRespawn.addEventListener("click", resetCarToRoad);
 
 window.addEventListener("keydown", (e) => {
+  if (!state.playing && (e.code === "Enter" || e.code === "Space" || e.code === "KeyW" || e.code === "ArrowUp")) {
+    startGame();
+  }
+  if (e.code === "KeyW" || e.code === "ArrowUp") keys.up = true;
+  if (e.code === "KeyS" || e.code === "ArrowDown") keys.down = true;
+  if (e.code === "KeyA" || e.code === "ArrowLeft") keys.left = true;
+  if (e.code === "KeyD" || e.code === "ArrowRight") keys.right = true;
+  if (e.code === "ShiftLeft" || e.code === "ShiftRight") keys.boost = true;
   if (e.code === "Space") {
-    e.preventDefault();
-    triggerPatrickPuff();
+    if (state.playing) e.preventDefault();
+    keys.drift = true;
+  }
+  if (e.code === "KeyH" && state.playing) {
+    sound.unlock();
+    sound.playHorn();
+    showToast("Бип-бип!");
+  }
+  if (e.code === "KeyC" && state.playing) {
+    state.cameraMode = (state.cameraMode + 1) % 3;
+    const names = ["Камера: Классика", "Камера: Близко", "Камера: Обзор"];
+    showToast(names[state.cameraMode]);
+  }
+  if (e.code === "KeyR" && state.playing) {
+    resetCarToRoad();
   }
 });
+
+window.addEventListener("keyup", (e) => {
+  if (e.code === "KeyW" || e.code === "ArrowUp") keys.up = false;
+  if (e.code === "KeyS" || e.code === "ArrowDown") keys.down = false;
+  if (e.code === "KeyA" || e.code === "ArrowLeft") keys.left = false;
+  if (e.code === "KeyD" || e.code === "ArrowRight") keys.right = false;
+  if (e.code === "ShiftLeft" || e.code === "ShiftRight") keys.boost = false;
+  if (e.code === "Space") keys.drift = false;
+});
+
+// Touch / mobile on-screen buttons
+function bindHoldButton(id, keyName) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const setDown = (e) => {
+    e.preventDefault();
+    if (!state.playing) startGame();
+    keys[keyName] = true;
+    el.classList.add("is-pressed");
+  };
+  const setUp = (e) => {
+    e.preventDefault();
+    keys[keyName] = false;
+    el.classList.remove("is-pressed");
+  };
+  el.addEventListener("pointerdown", setDown);
+  el.addEventListener("pointerup", setUp);
+  el.addEventListener("pointercancel", setUp);
+  el.addEventListener("pointerleave", setUp);
+}
+bindHoldButton("touch-left", "left");
+bindHoldButton("touch-right", "right");
+bindHoldButton("touch-gas", "up");
+bindHoldButton("touch-brake", "down");
+bindHoldButton("touch-boost", "boost");
 
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -460,221 +309,378 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// === EYE TRACKING HELPER ===
-const _tempLocal = new THREE.Vector3();
+// === MINIMAP RENDERING ===
+function drawMinimap() {
+  const w = minimapCanvas.width;
+  const h = minimapCanvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const scale = 0.62; // maps world [-95..95] nicely inside 136px circle
 
-function aimEyeAtTarget(eye, worldTarget, lerpFactor) {
-  _tempLocal.copy(worldTarget);
-  eye.socket.worldToLocal(_tempLocal);
+  minimapCtx.clearRect(0, 0, w, h);
 
-  const yaw = THREE.MathUtils.clamp(Math.atan2(_tempLocal.x, _tempLocal.z), -0.58, 0.58);
-  const horiz = Math.hypot(_tempLocal.x, _tempLocal.z);
-  const pitch = THREE.MathUtils.clamp(Math.atan2(-_tempLocal.y, horiz), -0.44, 0.44);
+  // Ocean radial background
+  minimapCtx.fillStyle = "rgba(12, 48, 62, 0.85)";
+  minimapCtx.beginPath();
+  minimapCtx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+  minimapCtx.fill();
 
-  eye.eyeBall.rotation.y = THREE.MathUtils.lerp(eye.eyeBall.rotation.y, yaw, lerpFactor);
-  eye.eyeBall.rotation.x = THREE.MathUtils.lerp(eye.eyeBall.rotation.x, pitch, lerpFactor);
+  // Road loop outline
+  minimapCtx.strokeStyle = "rgba(232, 202, 140, 0.45)";
+  minimapCtx.lineWidth = 6;
+  minimapCtx.beginPath();
+  world.roadLoopPts.forEach((pt, idx) => {
+    const mx = cx + pt.x * scale;
+    const my = cy + pt.z * scale;
+    if (idx === 0) minimapCtx.moveTo(mx, my);
+    else minimapCtx.lineTo(mx, my);
+  });
+  minimapCtx.closePath();
+  minimapCtx.stroke();
+
+  // Central cross road
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(cx - 48 * scale, cy + 4 * scale);
+  minimapCtx.lineTo(cx + 44 * scale, cy + 8 * scale);
+  minimapCtx.stroke();
+
+  // Landmarks
+  for (const lm of world.landmarks) {
+    minimapCtx.fillStyle = lm.color;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx + lm.x * scale, cy + lm.z * scale, 4.2, 0, Math.PI * 2);
+    minimapCtx.fill();
+  }
+
+  // Remaining golden Krabby Patties
+  minimapCtx.fillStyle = "#ffe44d";
+  for (const p of world.patties) {
+    if (p.collected) continue;
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx + p.x * scale, cy + p.z * scale, 2.5, 0, Math.PI * 2);
+    minimapCtx.fill();
+  }
+
+  // Player directional arrow
+  const px = cx + state.x * scale;
+  const py = cy + state.z * scale;
+  minimapCtx.save();
+  minimapCtx.translate(px, py);
+  // In canvas, +Y is down (+Z in world), +X is right (+X in world)
+  // Forward vector is (sin(yaw), cos(yaw)), so angle from -Y is atan2(sin(yaw), -cos(yaw))
+  minimapCtx.rotate(Math.atan2(Math.sin(state.yaw), -Math.cos(state.yaw)));
+  minimapCtx.fillStyle = "#ffffff";
+  minimapCtx.beginPath();
+  minimapCtx.moveTo(0, -7);
+  minimapCtx.lineTo(5, 6);
+  minimapCtx.lineTo(0, 3.5);
+  minimapCtx.lineTo(-5, 6);
+  minimapCtx.closePath();
+  minimapCtx.fill();
+  minimapCtx.restore();
 }
 
-// === MAIN ANIMATION LOOP ===
+// === MAIN PHYSICS & ANIMATION LOOP ===
 const clock = new THREE.Clock();
-const emberWorldPos = new THREE.Vector3();
-const patMouthWorldPos = new THREE.Vector3();
-const exhaleDir = new THREE.Vector3();
+const camLookTarget = new THREE.Vector3();
+const desiredCamPos = new THREE.Vector3();
+const tempVec = new THREE.Vector3();
 
-function animate() {
-  requestAnimationFrame(animate);
+function updateCarPhysics(dt, elapsed) {
+  const isBoosting = state.playing && keys.boost && state.nitro > 1 && (keys.up || state.speed > 4);
 
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const elapsed = clock.getElapsedTime();
-
-  // Decay pointer speed
-  pointerSpeed = THREE.MathUtils.lerp(pointerSpeed, 0, dt * 4.0);
-
-  // Update sky shader & gentle ambient motes
-  skyShaderMat.uniforms.uTime.value = elapsed;
-  env.motes.rotation.y = elapsed * 0.025;
-  env.motes.position.y = Math.sin(elapsed * 0.5) * 0.2;
-
-  // Smooth orbit camera position
-  orbitState.azimuth = THREE.MathUtils.lerp(orbitState.azimuth, orbitState.targetAzimuth, 0.09);
-  orbitState.elevation = THREE.MathUtils.lerp(orbitState.elevation, orbitState.targetElevation, 0.09);
-  orbitState.distance = THREE.MathUtils.lerp(orbitState.distance, orbitState.targetDistance, 0.09);
-
-  const camX =
-    Math.sin(orbitState.azimuth) * Math.cos(orbitState.elevation) * orbitState.distance;
-  const camY =
-    CAM_TARGET.y + Math.sin(orbitState.elevation) * orbitState.distance;
-  const camZ =
-    Math.cos(orbitState.azimuth) * Math.cos(orbitState.elevation) * orbitState.distance;
-
-  camera.position.set(camX, camY, camZ);
-  camera.lookAt(CAM_TARGET);
-
-  // Project mouse ray onto a front plane facing the camera so lookTarget always feels intuitive
-  const camForward = new THREE.Vector3();
-  camera.getWorldDirection(camForward);
-  lookPlane.setFromNormalAndCoplanarPoint(
-    camForward.clone().negate(),
-    CAM_TARGET.clone().addScaledVector(camForward, -3.5)
-  );
-  raycaster.setFromCamera(pointerNdc, camera);
-  const hitPoint = new THREE.Vector3();
-  if (raycaster.ray.intersectPlane(lookPlane, hitPoint)) {
-    hitPoint.x = THREE.MathUtils.clamp(hitPoint.x, -6.5, 6.5);
-    hitPoint.y = THREE.MathUtils.clamp(hitPoint.y, 0.3, 5.4);
-    lookTarget.copy(hitPoint);
-  }
-  smoothLookTarget.lerp(lookTarget, 0.16);
-  cursorOrb.position.copy(smoothLookTarget);
-  cursorOrb.scale.setScalar(0.9 + Math.sin(elapsed * 4.5) * 0.12);
-
-  // === SPONGEBOB ANIMATION & CURSOR TRACKING ===
-  // Gentle idle breathing + click laugh bounce
-  if (animState.sbBounce > 0) {
-    animState.sbBounce = Math.max(0, animState.sbBounce - dt * 1.8);
-  }
-  const sbHop = Math.sin(animState.sbBounce * Math.PI * 3) * animState.sbBounce * 0.22;
-  const sbBreath = Math.sin(elapsed * 2.2) * 0.035;
-  spongebob.upperBody.position.y = 1.15 + sbBreath + Math.max(0, sbHop);
-
-  // Head/torso smoothly leans & rotates toward 3D cursor
-  const sbTargetYaw = THREE.MathUtils.clamp((smoothLookTarget.x - spongebob.root.position.x) * 0.12, -0.45, 0.45);
-  const sbTargetPitch = THREE.MathUtils.clamp(-(smoothLookTarget.y - 2.35) * 0.08, -0.22, 0.22);
-  spongebob.upperBody.rotation.y = THREE.MathUtils.lerp(spongebob.upperBody.rotation.y, sbTargetYaw, 0.09);
-  spongebob.upperBody.rotation.x = THREE.MathUtils.lerp(spongebob.upperBody.rotation.x, sbTargetPitch, 0.09);
-  spongebob.upperBody.rotation.z = Math.sin(elapsed * 1.5) * 0.03 - sbTargetYaw * 0.14;
-
-  // SpongeBob friendly arm wave
-  spongebob.rightArmPivot.rotation.z = Math.sin(elapsed * 2.6) * 0.12 + animState.sbBounce * 0.35;
-  spongebob.leftArmPivot.rotation.z = Math.sin(elapsed * 1.8 + 1.1) * 0.05;
-
-  // SpongeBob natural blinking + chill open eyelids (negative X opens wide, positive X closes for blink)
-  animState.nextSbBlink -= dt;
-  if (animState.nextSbBlink <= 0) {
-    animState.sbBlink = 1.0;
-    animState.nextSbBlink = 2.8 + Math.random() * 3.4;
-  }
-  if (animState.sbBlink > 0) {
-    animState.sbBlink = Math.max(0, animState.sbBlink - dt * 5.2);
-  }
-  const sbBlinkCurve = Math.sin(animState.sbBlink * Math.PI);
-  const sbBaseLid = THREE.MathUtils.clamp(-0.82 - pointerSpeed * 0.18, -1.12, -0.74);
-  const sbLidAngle = THREE.MathUtils.lerp(sbBaseLid, 0.68, sbBlinkCurve);
-  for (const lid of spongebob.eyelids) {
-    lid.rotation.x = THREE.MathUtils.lerp(lid.rotation.x, sbLidAngle, 0.35);
+  // Nitro consumption & recharge
+  if (isBoosting) {
+    state.nitro = Math.max(0, state.nitro - dt * 34);
+  } else {
+    state.nitro = Math.min(100, state.nitro + dt * 11);
   }
 
-  // Update matrix before eye tracking so worldToLocal sees current body rotation
-  spongebob.root.updateMatrixWorld(true);
-  for (const eye of spongebob.eyes) {
-    aimEyeAtTarget(eye, smoothLookTarget, 0.24);
-  }
+  const maxForward = isBoosting ? 42 : 28;
+  const accelRate = isBoosting ? 36 : 22;
+  const brakeRate = 32;
+  const reverseMax = -12;
 
-  // === PATRICK ANIMATION, PUFF CHOREOGRAPHY & CURSOR TRACKING ===
-  const patBreath = Math.sin(elapsed * 1.8 + 0.9) * 0.03;
-  patrick.upperBody.position.y = 0.85 + patBreath;
-
-  const patTargetYaw = THREE.MathUtils.clamp((smoothLookTarget.x - patrick.root.position.x) * 0.11, -0.45, 0.45);
-  const patTargetPitch = THREE.MathUtils.clamp(-(smoothLookTarget.y - 2.65) * 0.075, -0.2, 0.2);
-  patrick.upperBody.rotation.y = THREE.MathUtils.lerp(patrick.upperBody.rotation.y, patTargetYaw, 0.08);
-  patrick.upperBody.rotation.x = THREE.MathUtils.lerp(patrick.upperBody.rotation.x, patTargetPitch, 0.08);
-  patrick.upperBody.rotation.z = Math.sin(elapsed * 1.3 + 0.7) * 0.025 - patTargetYaw * 0.12;
-
-  patrick.leftArmPivot.rotation.z = Math.sin(elapsed * 1.5) * 0.06;
-
-  // Periodic automatic chill puff every ~7.5s
-  animState.autoPuffTimer -= dt;
-  if (animState.autoPuffTimer <= 0 && animState.puffPhase === 0) {
-    animState.puffPhase = 0.001;
-    animState.exhaledThisPuff = false;
-    animState.autoPuffTimer = 7.5 + Math.random() * 3.5;
-  }
-
-  // Puff choreography: raise joint to mouth (0..0.7s) -> inhale/glow scarlet (0.7..1.35s) -> lower arm & exhale smoke ring (1.35..2.3s)
-  let puffLift = 0;
-  let emberBoost = 1.0;
-  let isPuffingNow = false;
-
-  if (animState.puffPhase > 0) {
-    animState.puffPhase += dt;
-    const p = animState.puffPhase;
-    if (p < 0.7) {
-      puffLift = THREE.MathUtils.smoothstep(p, 0, 0.7);
-    } else if (p < 1.35) {
-      puffLift = 1.0;
-      isPuffingNow = true;
-      emberBoost = 2.35 + Math.sin(elapsed * 22) * 0.25;
-    } else if (p < 2.25) {
-      puffLift = 1.0 - THREE.MathUtils.smoothstep(p, 1.35, 2.25);
-      emberBoost = THREE.MathUtils.lerp(2.1, 1.0, (p - 1.35) / 0.9);
-
-      // Trigger big exhale cloud + 3D smoke ring drifting slightly right/up/forward so Patrick's eyes stay clear!
-      if (!animState.exhaledThisPuff && p > 1.48) {
-        animState.exhaledThisPuff = true;
-        patrick.mouthAnchorObj.getWorldPosition(patMouthWorldPos);
-        exhaleDir
-          .set(0.55, 0.35, 0.75)
-          .normalize();
-        effects.spawnExhaleCloud(patMouthWorldPos, exhaleDir);
+  if (state.playing) {
+    if (keys.up) {
+      state.speed = Math.min(maxForward, state.speed + accelRate * dt);
+    } else if (keys.down) {
+      if (state.speed > 0.5) {
+        state.speed = Math.max(0, state.speed - brakeRate * dt);
+      } else {
+        state.speed = Math.max(reverseMax, state.speed - 14 * dt);
       }
     } else {
-      animState.puffPhase = 0;
+      // Gentle underwater rolling drag
+      const drag = state.onGround ? 9.5 : 2.5;
+      if (Math.abs(state.speed) < drag * dt) state.speed = 0;
+      else state.speed -= Math.sign(state.speed) * drag * dt;
+    }
+
+    // Clamp overspeed gently when boost ends
+    if (!isBoosting && state.speed > 28) {
+      state.speed = THREE.MathUtils.lerp(state.speed, 28, dt * 3.2);
+    }
+
+    // Steering input
+    const targetSteer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+    state.steer = THREE.MathUtils.lerp(state.steer, targetSteer, Math.min(1, dt * 11));
+
+    // Speed-sensitive turning (reverses direction naturally when backing up)
+    const speedFactor = THREE.MathUtils.clamp(Math.abs(state.speed) / 7, 0, 1);
+    const dirSign = state.speed >= -0.1 ? 1 : -1;
+    const driftBonus = keys.drift && state.onGround ? 1.48 : 1.0;
+    const turnRate = (2.15 - Math.min(Math.abs(state.speed) / 60, 0.55)) * driftBonus;
+
+    state.yaw += state.steer * turnRate * speedFactor * dirSign * dt;
+
+    // Handbrake drift slows slightly for tight powerslides
+    if (keys.drift && state.onGround && Math.abs(state.speed) > 8) {
+      state.speed *= 1 - dt * 0.45;
+    }
+  } else {
+    state.speed = 0;
+    state.steer = 0;
+  }
+
+  // Advance horizontal position
+  const fwdX = Math.sin(state.yaw);
+  const fwdZ = Math.cos(state.yaw);
+  state.x += fwdX * state.speed * dt;
+  state.z += fwdZ * state.speed * dt;
+
+  // World outer sand-dune boundary (r <= 92)
+  const distFromCenter = Math.hypot(state.x, state.z);
+  if (distFromCenter > 92) {
+    const nx = state.x / distFromCenter;
+    const nz = state.z / distFromCenter;
+    state.x = nx * 92;
+    state.z = nz * 92;
+    state.speed *= 0.65;
+  }
+
+  // Smooth circle collisions against Bikini Bottom landmarks
+  const carRadius = 1.75;
+  for (const col of world.colliders) {
+    const dx = state.x - col.x;
+    const dz = state.z - col.z;
+    const d = Math.hypot(dx, dz);
+    const minDist = col.r + carRadius;
+    if (d < minDist && d > 0.0001) {
+      const nx = dx / d;
+      const nz = dz / d;
+      state.x = col.x + nx * minDist;
+      state.z = col.z + nz * minDist;
+      state.speed *= 0.45;
     }
   }
 
-  // Animate Patrick's right arm bringing the joint to his mouth & back
-  patrick.rightArmPivot.position.x = THREE.MathUtils.lerp(0.76, 0.56, puffLift);
-  patrick.rightArmPivot.position.y = THREE.MathUtils.lerp(1.22, 1.29, puffLift);
-  patrick.rightArmPivot.rotation.y = THREE.MathUtils.lerp(0.0, -0.28, puffLift);
-  patrick.rightArmPivot.rotation.x = THREE.MathUtils.lerp(0.06, -0.04, puffLift) + Math.sin(elapsed * 1.9) * 0.03;
+  // Ramp & Jump Vertical Physics
+  const surface = world.getSurfaceAt(state.x, state.z);
+  const prevY = state.y;
 
-  // Update GLSL scarlet-orange ember shader + dynamic warm PointLight
-  patrick.emberMat.uniforms.uTime.value = elapsed;
-  patrick.emberMat.uniforms.uIntensity.value = THREE.MathUtils.lerp(
-    patrick.emberMat.uniforms.uIntensity.value,
-    emberBoost,
-    0.16
+  if (state.onGround) {
+    // Check if we just drove off the high launch lip of a ramp!
+    if (state.lastRampHeight > 1.2 && surface.height < state.lastRampHeight - 0.5 && state.speed > 10) {
+      state.onGround = false;
+      state.vy = Math.min(13.5, state.speed * 0.34);
+      state.airTime = 0;
+      sound.playJump();
+      showToast("Мега-прыжок!");
+    } else {
+      state.y = surface.height;
+      state.vy = 0;
+    }
+  } else {
+    state.airTime += dt;
+    state.vy -= 28.0 * dt; // Gravity
+    state.y += state.vy * dt;
+    if (state.y <= surface.height) {
+      state.y = surface.height;
+      state.vy = 0;
+      state.onGround = true;
+      // Landing sand puff!
+      for (let i = 0; i < 6; i++) {
+        spawnParticle(
+          new THREE.Vector3(state.x + (Math.random() - 0.5) * 2, state.y + 0.2, state.z + (Math.random() - 0.5) * 2),
+          new THREE.Vector3((Math.random() - 0.5) * 5, 1.8 + Math.random() * 2, (Math.random() - 0.5) * 5),
+          0.35,
+          0.65,
+          "sand"
+        );
+      }
+    }
+  }
+  state.lastRampHeight = surface.height;
+
+  // Dynamic chassis pitch & roll for lively arcade suspension feel
+  const targetPitch = !state.onGround
+    ? THREE.MathUtils.clamp(-state.vy * 0.032, -0.36, 0.36)
+    : surface.ramp
+      ? -0.26
+      : (keys.down && state.speed > 2 ? 0.07 : keys.up ? -0.055 : 0);
+  const targetRoll = -state.steer * Math.min(Math.abs(state.speed) / 22, 1) * (keys.drift ? 0.22 : 0.12);
+
+  state.pitch = THREE.MathUtils.lerp(state.pitch, targetPitch, Math.min(1, dt * 10));
+  state.roll = THREE.MathUtils.lerp(state.roll, targetRoll, Math.min(1, dt * 10));
+
+  // Apply transform to Patty Wagon
+  car.root.position.set(state.x, state.y, state.z);
+  car.root.rotation.y = state.yaw;
+
+  const idleBob = state.onGround ? Math.sin(elapsed * 8.0) * 0.015 : 0;
+  car.chassis.position.y = idleBob;
+  car.chassis.rotation.x = state.pitch;
+  car.chassis.rotation.z = state.roll;
+
+  // Spin all 4 pickle wheels & steer front wheels + steering wheel + SpongeBob lean!
+  state.wheelSpin += (state.speed * dt) / 0.48;
+  for (const w of car.wheels) {
+    w.rotation.x = state.wheelSpin;
+  }
+  for (const pivot of car.frontSteerPivots) {
+    pivot.rotation.y = state.steer * 0.44;
+  }
+  car.steeringWheel.rotation.z = -state.steer * 0.85;
+  car.driver.rotation.z = THREE.MathUtils.lerp(car.driver.rotation.z, state.steer * 0.22, dt * 8);
+  car.driver.rotation.y = THREE.MathUtils.lerp(car.driver.rotation.y, state.steer * 0.28, dt * 8);
+
+  // Brake lights & Turbo flames
+  car.brakeLightMat.emissiveIntensity = keys.down ? 2.4 : 0.55;
+  car.flameMat.opacity = isBoosting ? 0.78 + Math.sin(elapsed * 45) * 0.18 : 0;
+  for (const f of car.flameMeshes) {
+    f.scale.set(1, isBoosting ? 0.85 + Math.random() * 0.5 : 0.01, 1);
+  }
+
+  // Spawn bubble exhaust & drift sand puffs
+  state.exhaustTimer += dt;
+  const exhaustInterval = isBoosting ? 0.045 : Math.abs(state.speed) > 4 ? 0.14 : 0.35;
+  if (state.exhaustTimer >= exhaustInterval) {
+    state.exhaustTimer = 0;
+    for (const anchor of car.exhaustAnchors) {
+      anchor.getWorldPosition(tempVec);
+      spawnParticle(
+        tempVec.clone(),
+        new THREE.Vector3(-fwdX * 2.2 + (Math.random() - 0.5), 1.4 + Math.random(), -fwdZ * 2.2 + (Math.random() - 0.5)),
+        isBoosting ? 0.24 : 0.14,
+        isBoosting ? 0.95 : 1.15,
+        "bubble"
+      );
+    }
+    if (keys.drift && state.onGround && Math.abs(state.speed) > 8) {
+      spawnParticle(
+        new THREE.Vector3(state.x - fwdX * 1.4, state.y + 0.15, state.z - fwdZ * 1.4),
+        new THREE.Vector3((Math.random() - 0.5) * 2, 1.1, (Math.random() - 0.5) * 2),
+        0.38,
+        0.55,
+        "sand"
+      );
+    }
+  }
+
+  // Check Krabby Patty collectibles only while actively driving
+  if (state.playing) {
+    for (const p of world.patties) {
+      if (p.collected) continue;
+      const dx = state.x - p.x;
+      const dy = (state.y + 1.0) - p.y;
+      const dz = state.z - p.z;
+      if (dx * dx + dy * dy + dz * dz < 8.4) {
+        p.collected = true;
+        p.group.visible = false;
+        state.collected += 1;
+        state.nitro = Math.min(100, state.nitro + 35);
+        elPattyCount.textContent = String(state.collected);
+        sound.playCollect();
+
+        for (let s = 0; s < 10; s++) {
+          spawnParticle(
+            new THREE.Vector3(p.x, p.y, p.z),
+            new THREE.Vector3((Math.random() - 0.5) * 9, 3 + Math.random() * 5, (Math.random() - 0.5) * 9),
+            0.18,
+            0.7,
+            "sparkle"
+          );
+        }
+
+        if (state.collected >= state.totalPatties) {
+          victoryBanner.classList.add("is-visible");
+          sound.playHorn();
+        } else {
+          showToast(`Крабсбургер собран! (${state.collected}/${state.totalPatties}) +Нитро`);
+        }
+      }
+    }
+  }
+
+  // Keep directional sun shadow centered near SpongeBob for crisp shadows everywhere!
+  sunLight.position.set(state.x + 36, 62, state.z + 28);
+  sunLight.target.position.set(state.x, 0, state.z);
+  sunLight.target.updateMatrixWorld();
+
+  // Update HUD & Engine Audio
+  const kmh = Math.round(Math.abs(state.speed) * 3.1);
+  elSpeedValue.textContent = String(kmh);
+  elNitroFill.style.width = `${Math.round(state.nitro)}%`;
+  elZoneName.textContent = world.getZoneName(state.x, state.z);
+  if (state.playing) {
+    sound.updateEngine(state.speed / 28, isBoosting);
+  }
+}
+
+function updateCamera(dt, elapsed) {
+  if (!state.playing) {
+    // Cinematic orbiting camera around SpongeBob in the Patty Wagon on the title screen!
+    const angle = elapsed * 0.32 - 0.85;
+    camera.position.set(
+      state.x + Math.sin(angle) * 9.5,
+      state.y + 3.6 + Math.sin(elapsed * 0.7) * 0.4,
+      state.z + Math.cos(angle) * 9.5
+    );
+    camera.lookAt(state.x, state.y + 1.4, state.z);
+    return;
+  }
+
+  const fwdX = Math.sin(state.yaw);
+  const fwdZ = Math.cos(state.yaw);
+
+  // Camera presets: 0 = Classic Chase, 1 = Close Action, 2 = High Scenic
+  const presets = [
+    { dist: 10.2, height: 4.5, lookAhead: 5.5, fov: 58 },
+    { dist: 6.8, height: 2.9, lookAhead: 7.0, fov: 64 },
+    { dist: 16.0, height: 9.2, lookAhead: 4.0, fov: 54 },
+  ];
+  const cfg = presets[state.cameraMode];
+  const boostFov = keys.boost && state.nitro > 1 ? 8 : 0;
+
+  camera.fov = THREE.MathUtils.lerp(camera.fov, cfg.fov + boostFov, Math.min(1, dt * 6));
+  camera.updateProjectionMatrix();
+
+  desiredCamPos.set(
+    state.x - fwdX * cfg.dist,
+    state.y + cfg.height,
+    state.z - fwdZ * cfg.dist
   );
-  const flicker = 0.88 + Math.sin(elapsed * 14.3) * 0.12 + Math.cos(elapsed * 23.1) * 0.08;
-  patrick.emberLight.intensity = THREE.MathUtils.lerp(
-    patrick.emberLight.intensity,
-    (isPuffingNow ? 5.2 : 1.75) * flicker,
-    0.2
+  camera.position.lerp(desiredCamPos, Math.min(1, dt * 6.5));
+
+  camLookTarget.set(
+    state.x + fwdX * cfg.lookAhead,
+    state.y + 1.4,
+    state.z + fwdZ * cfg.lookAhead
   );
+  camera.lookAt(camLookTarget);
+}
 
-  // Patrick blinking + relaxed chill drooping lids (negative X keeps pupils clearly visible!)
-  animState.nextPatBlink -= dt;
-  if (animState.nextPatBlink <= 0) {
-    animState.patBlink = 1.0;
-    animState.nextPatBlink = 3.2 + Math.random() * 4.0;
-  }
-  if (animState.patBlink > 0) {
-    animState.patBlink = Math.max(0, animState.patBlink - dt * 4.4);
-  }
-  const patBlinkCurve = Math.sin(animState.patBlink * Math.PI);
-  const patBaseLid = THREE.MathUtils.clamp(
-    -0.46 + puffLift * 0.24 - pointerSpeed * 0.15,
-    -0.72,
-    -0.18
-  );
-  const patLidAngle = THREE.MathUtils.lerp(patBaseLid, 0.72, patBlinkCurve);
-  for (const lid of patrick.eyelids) {
-    lid.rotation.x = THREE.MathUtils.lerp(lid.rotation.x, patLidAngle, 0.25);
-  }
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.getElapsedTime();
 
-  // Expressive zig-zag eyebrows react to cursor speed and puffs
-  const browLift = pointerSpeed * 0.05 - puffLift * 0.035;
-  patrick.brows[0].position.y = THREE.MathUtils.lerp(patrick.brows[0].position.y, 2.25 + browLift, 0.15);
-  patrick.brows[1].position.y = THREE.MathUtils.lerp(patrick.brows[1].position.y, 2.25 + browLift, 0.15);
-
-  patrick.root.updateMatrixWorld(true);
-  for (const eye of patrick.eyes) {
-    aimEyeAtTarget(eye, smoothLookTarget, 0.22);
-  }
-
-  // Spawn & update volumetric smoke plume from the exact world position of the glowing ember
-  patrick.emberAnchor.getWorldPosition(emberWorldPos);
-  effects.update(dt, emberWorldPos, isPuffingNow);
+  world.updateWorld(dt, elapsed);
+  updateCarPhysics(dt, elapsed);
+  updateParticles(dt);
+  updateCamera(dt, elapsed);
+  drawMinimap();
 
   renderer.render(scene, camera);
 }
